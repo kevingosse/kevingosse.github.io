@@ -14,7 +14,7 @@ thumbnailImage: /images/2026-12-29-client-side-load-spreading-claude-code-3.png
 
 ***(a lot of fancy words to say that Claude misschedules your crons)***
 
-It all started from a tweet (that got deleted since) where the author shared a session from their Claude agent. They were surprised that the agent picked an odd number for their scheduled job (12:27 instead of 12:30). Claude explained that it has instructions to "avoid exact times when the timing is approximate". The author went on ranting about how it was slop, and that it should be handled server-side instead of client-side. As somebody who worked in scalability, I'm actually used to this kind of architecture but nonetheless agreed with the author. This is slop, but not for the reasons you might think.
+It all started from a tweet (that got deleted since) where the author shared a session from their Claude agent. They were surprised that the agent picked an odd time for their scheduled job (12:27 instead of 12:30). Claude explained that it has instructions to "avoid exact times when the timing is approximate". The author went on ranting about how it was slop, and that it should be handled server-side rather than client-side. As somebody who worked in scalability, I'm actually used to this kind of architecture but nonetheless agreed with the author. This is slop, but not for the reasons you might think.
 
 # Spreading the load
 
@@ -26,13 +26,13 @@ Now you have a problem. Your problem is that time is universal.
 Well, actually, time is _not_ universal, as demonstrated by Albert Einstein through his...
 {{</alert>}}
 
-Ok, ok, time is _universal enough for you to have a problem_. Because all computer clocks are synchronized, every day at 1AM, at the exact same second, all your users are going to query the server to ask if a new version is available. Can your server handle such a load? Probably not. So now you are left with a few solutions:
+Ok, ok, time is _universal enough for you to have a problem_. Because all computer clocks are synchronized, every day at 1AM, at the exact same second, all your users are going to query the server to ask if a new version is available. Can your server handle such a load? Probably not. So now you are left with a few options:
  1. Accept that your service will become barely usable every day at 1AM while the server recovers from the sudden increased load
  2. Buy a beefier server just to absorb that 1 second spike of traffic, and look at it sitting idle most of the day
  3. Spread the load
  4. ~~Use a CDN and make it Cloudflare's problem~~
 
-Even though 4/ is the right answer for _this specific example_, let's just pretend that I picked a better example and explore solution 3/. You can spread the load in two ways: you can spread over multiple machines, but you're just shifting the problem, or you can spread over time. But how do you ensure that update times, across all your customers, are spread evenly over time? You don't. All you need is to apply a random offset to the update time, say +30/-30 minutes, and through the beauty of randomness at scale, all your customers are spread evenly over one hour instead of clumped on the same minute.
+Even though 4 is the right answer for _this specific example_, let's just pretend that I picked a better example and explore option 3. You can spread this load in two ways: you can spread over multiple machines, but you're just shifting the problem, or you can spread over time. But how do you ensure that update times, across all your customers, are spread evenly over time? You don't. All you need is to apply a random offset to the update time, say +30/-30 minutes, and through the beauty of randomness at scale, all your customers are spread evenly over one hour instead of clumped on the same minute.
 
 {{<image classes="fancybox center" src="/images/2026-12-29-client-side-load-spreading-claude-code-2.png" >}}
 
@@ -40,7 +40,7 @@ Randomness is the cheat code of scalable infrastructures. A lot of extremely dif
 
 Once you realize that, then Anthropic's decision to have Claude pick an imprecise time to set crons (whenever precision isn't actually needed) makes a lot of sense. Rather than having all the hourly jobs on the planet send them a request at exactly 9AM, spread it between 8:30 and 9:30. **Verdict: not slop.**
 
-So after I read about this behavior in the tweet mentioned in the introduction, I got curious and asked my Claude how this was implemented. Because the decision of whether a given job needed a precise time or not was left to the agent, I assumed it had an optional argument to give to its `CronCreate` tool to indicate whether the job could be shifted. To my surprise, it didn't.
+So after I read about this behavior in the tweet mentioned in the introduction, I got curious and asked Claude how this was implemented. Because the decision of whether a given job needed a precise time or not was left to the agent, I assumed it had an optional argument to give to its `CronCreate` tool to indicate whether the job could be shifted. To my surprise, it didn't.
 
 {{<image classes="fancybox center" src="/images/2026-12-29-client-side-load-spreading-claude-code-1.png" >}}
 
@@ -48,13 +48,13 @@ Rather than building that feature into the cron tool, Anthropic left that respon
 
 # With agents, RNG stands for Rigged Number Generator
 
-Humans are remarkably bad at picking random numbers. Ask somebody to pick a number between 1 and 10, and you have roughly one chance out of three that they'll pick 7. Do the same experiment with agents, and the probability increases to... **_95%_**. So asking Claude to pick a random time is not very different from just picking a deterministic time. To make matters worse, the `CronCreate` tool's description mentions example times, anchoring the decision of the agent:
+Humans are remarkably bad at picking random numbers. Ask somebody to pick a number between 1 and 10, and you have roughly one chance out of three that they'll pick 7. What if we do the same experiment with an agent? I asked Opus 5.6 to give me a number between 1 and 10, and it picked 7 on... 100 runs out of 100 (it drops to 75% when explicitly asking for a "random" number). So asking Claude to pick a random time is not very different from just picking a deterministic time. To make matters worse, the `CronCreate` tool's description mentions example times, anchoring the decision of the agent:
 
 > When the user's request is approximate, pick a minute that is NOT 0 or 30:
   "every morning around 9" → "57 8 * * *" or "3 9 * * *" (not "0 9 * * *")
   "hourly" → "7 * * * *" (not "0 * * * *")
 
-To measure how bad that is, I asked 100 agents, with various prompts, to schedule a job and checked to what minute they moved it.
+To measure how bad that is, I asked 100 agents, using various prompts, to schedule a job and checked to what minute they moved it.
 
 {{<rawhtml>}}
 <div class="cron-hist-card" style="position:relative;border:1px solid #e4e4e7;border-radius:8px;padding:16px 18px 14px;background:#fafafa;margin:24px 0;font-family:system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;color:#18181b;">
@@ -137,7 +137,7 @@ let delayMs = Math.min(random() * config.recurringFrac * periodMs, config.recurr
 In the actual Claude Code implementation, the job id is used for the random part, probably to ensure that the jitter stays constant for a given job. Quoting Gemini 4 Neon: "_that_ part is good engineering".
 {{</alert>}}
 
-If you don't see the problem in this Javascript code, well neither did I, so I'm not blaming whoever wrote it. As written, `Math.min` caps _the result_ rather than _the window_. In other words, instead of "Add a random delay of up to 50% of the period, capped at 30 minutes", what they really did is "Add a random delay of up to 50% of the period, capped at 30 minutes".
+If you don't see the problem in this Javascript code, well neither did I, so I'm not blaming whoever wrote it. So what's wrong? As written, `Math.min` caps _the result_ rather than _the window_. In other words, instead of "Add a random delay of up to 50% of the period, capped at 30 minutes", what they really did is "Add a random delay of up to 50% of the period, capped at 30 minutes".
 
 Ok ok I'm jesting, but it shows how ambiguous the phrasing was, and probably explains how the bug went from the human instructions to the actual code written by the agent. The _expected_ specification was "Add a random delay of up to (50% of the period, capped at 30 minutes)". The _actual_ implementation is "(Add a random delay of up to 50% of the period), capped at 30 minutes".
 
@@ -294,4 +294,7 @@ What does it mean in practice? Any recurring job created using the `CronCreate` 
 
 My first reaction after seeing that was disbelief. _Surely_ if it were true, it would have been spotted by now. In practice, it turns out `CronCreate` returns the time at which the job will fire, _including the jitter_, so Claude knows to fix it without mentioning the problem to the user. And by fixing the problem, I mean "purposefully scheduling the job with a 30-minute offset so that it lands at the right time".
 
- And Claude itself wasn't always aware of the problem. After looking through my sessions, it seems like the tool started returning the actual time around October 14. I found a session back in September when Claude was planning to give me a brief before a 12:30 meeting. It scheduled the task for 12:03 to have a comfortable margin, but the jitter ended up pushing it back to 12:33, missing the mark. Sorry Claude, it wasn't your fault, I shouldn't have doubted you.
+And Claude itself wasn't always aware of the problem. After looking through my sessions, it appears that the tool started returning the actual time around October 14. I found a session back in September when Claude was planning to give me a brief before a 12:30 meeting. It scheduled the task for 12:03 to have a comfortable margin, but the jitter ended up pushing it back to 12:33, missing the mark. Ok Claude, this one wasn't on you.
+
+
+{{<image classes="fancybox center" src="/images/2026-12-29-client-side-load-spreading-claude-code-4.png" >}}
